@@ -1471,15 +1471,16 @@ class phpthumb {
 
 
 	public function file_exists_ignoreopenbasedir($filename, $cached=true) {
+		if (is_null($filename)) {
+			return false;
+		}
 		static $open_basedirs = null;
 		static $file_exists_cache = array();
 		if (!$cached || !isset($file_exists_cache[$filename])) {
 			if (is_null($open_basedirs)) {
 				$open_basedirs = preg_split('#[;:]#', ini_get('open_basedir'));
 			}
-			if (is_null($filename)) { // shouldn't happen, but https://github.com/JamesHeinrich/phpThumb/issues/188
-				$file_exists_cache[$filename] = false;
-			} elseif (empty($open_basedirs) || in_array(dirname($filename), $open_basedirs)) {
+			if (empty($open_basedirs) || in_array(dirname($filename), $open_basedirs)) {
 				$file_exists_cache[$filename] = file_exists($filename);
 			} elseif ($this->iswindows) {
 				$ls_filename = trim(phpthumb_functions::SafeExec('dir /b '.phpthumb_functions::escapeshellarg_replacement($filename)));
