@@ -252,6 +252,11 @@ class phpthumb_bmp {
 			$offset += 4;
 			$thisfile_bmp_header_raw['height']           = $this->LittleEndian2Int(substr($BMPheader, $offset, 4));
 			$offset += 4;
+			if ($thisfile_bmp_header_raw['height'] >= 0x80000000) {
+				// biHeight is a signed LONG: a negative value means a top-down bitmap, whose first row in the file is the top row
+				$thisfile_bmp_header_raw['height'] = 0x100000000 - $thisfile_bmp_header_raw['height'];
+				$thisfile_bmp_header_raw['top_down'] = true;
+			}
 			$thisfile_bmp_header_raw['planes']           = $this->LittleEndian2Int(substr($BMPheader, $offset, 2));
 			$offset += 2;
 			$thisfile_bmp_header_raw['bits_per_pixel']   = $this->LittleEndian2Int(substr($BMPheader, $offset, 2));
@@ -462,7 +467,21 @@ class phpthumb_bmp {
 							break;
 
 						case 16:
-							// ?
+							// BI_RGB 16-bit: 5 bits each for red, green and blue (X1R5G5B5), the top bit is unused
+							for ($row = ($thisfile_bmp_header_raw['height'] - 1); $row >= 0; $row--) {
+								for ($col = 0; $col < $thisfile_bmp_header_raw['width']; $col++) {
+									$pixelvalue = (ord($BMPpixelData[$pixeldataoffset+1]) << 8) | ord($BMPpixelData[$pixeldataoffset]);
+									$pixeldataoffset += 2;
+									$red   = (int) round((($pixelvalue >> 10) & 0x1F) / 0x1F * 255);
+									$green = (int) round((($pixelvalue >>  5) & 0x1F) / 0x1F * 255);
+									$blue  = (int) round(( $pixelvalue        & 0x1F) / 0x1F * 255);
+									$thisfile_bmp['data'][$row][$col] = (($red << 16) | ($green << 8) | $blue);
+								}
+								while (($pixeldataoffset % 4) != 0) {
+									// lines are padded to nearest DWORD
+									$pixeldataoffset++;
+								}
+							}
 							break;
 
 						default:
@@ -683,6 +702,15 @@ class phpthumb_bmp {
 				default: // unhandled compression type
 					$ThisFileInfo['error'][] = 'Unknown/unhandled compression type value ('.$thisfile_bmp_header_raw['compression'].') - cannot decompress pixel data';
 					break;
+			}
+
+			if (!empty($thisfile_bmp_header_raw['top_down']) && !empty($thisfile_bmp['data'])) {
+				// rows were read bottom-up, but a top-down bitmap stores the top row first
+				$flipped = array();
+				foreach ($thisfile_bmp['data'] as $row => $colarray) {
+					$flipped[$thisfile_bmp_header_raw['height'] - 1 - $row] = $colarray;
+				}
+				$thisfile_bmp['data'] = $flipped;
 			}
 		}
 
